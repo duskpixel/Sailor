@@ -21,7 +21,9 @@
 
 {{define "table_row"}}
 <tr class="hover:bg-base-200/50 border-b border-base-300/50">
-  <td class="font-mono text-xs font-medium" x-text="r.name"></td>
+  <td class="font-mono text-xs font-medium">
+    <a class="hover:text-primary transition-colors" :href="'/resources/{{.Content.Cluster.ID}}/workload/statefulset/' + r.namespace + '/' + r.name + '/'" x-text="r.name"></a>
+  </td>
   <td class="whitespace-nowrap"><span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-violet-500/10 border border-violet-500/20 text-[11px] font-medium text-violet-400"><span class="w-1.5 h-1.5 rounded-full bg-violet-400"></span><span x-text="r.namespace"></span></span></td>
   <td class="text-xs opacity-70 max-w-56 truncate" :title="r.image" x-text="r.image"></td>
   <td>
@@ -30,7 +32,7 @@
   <td class="font-medium text-xs text-primary" x-text="r.age"></td>
   <td>
     <div class="row-actions">
-      <button type="button" class="row-action" title="详情" @click="$dispatch('open-statefulset-describe', {pk: {{.Content.Cluster.ID}}, namespace: r.namespace, name: r.name})">
+      <button type="button" class="row-action" title="详情" @click="location.href = '/resources/{{.Content.Cluster.ID}}/workload/statefulset/' + r.namespace + '/' + r.name + '/'">
         <i class="fas fa-info-circle"></i>
       </button>
       <button type="button" class="row-action" title="YAML" @click="openYaml('StatefulSet: ' + r.name, '/resources/{{.Content.Cluster.ID}}/yaml/statefulset/' + r.namespace + '/' + r.name + '/', true)">

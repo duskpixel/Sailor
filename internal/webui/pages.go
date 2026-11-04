@@ -36,4 +36,18 @@ func RegisterPages(r *Renderer) {
 	r.Register("resource_configmap", list("resources/configmap_list.html")...)
 	r.Register("resource_secret", list("resources/secret_list.html")...)
 	r.Register("resource_persistentvolumeclaim", list("resources/pvc_list.html")...)
+
+	// workload 详情页：组件化拆分（wd_* define 各占一个文件），页面骨架
+	// 放最后解析以覆盖 base 的标准 blocks；resource_modals 提供 YAML 编辑 /
+	// 扩缩容 / 重启 / 回滚 / 删除 / 日志 / 终端弹窗。
+	wdFiles := []string{
+		"base.html", toast, kshDrawer, resourceModals,
+		"components/workload/header.html",
+		"components/workload/pod_card.html",
+		"components/workload/events_table.html",
+		"components/workload/pod_detail.html",
+		"components/workload/container_card.html",
+		"resources/workload_detail.html",
+	}
+	r.Register("workload_detail", wdFiles...)
 }

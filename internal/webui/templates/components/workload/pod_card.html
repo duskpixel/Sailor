@@ -1,0 +1,50 @@
+{{define "wd_pod_card"}}
+<!-- 左栏：副本集数卡片 + Pod 卡片列表（点击选中，蓝框高亮） -->
+<div class="space-y-3">
+  <div class="fx-card card bg-base-100 border border-base-300">
+    <div class="card-body p-4 sm:p-5">
+      <!-- 参考截图：标签黑粗 + 数值主色加粗，同一基线 -->
+      <div class="flex items-baseline gap-2">
+        <span class="text-sm font-bold">副本集数:</span>
+        <span class="text-xl font-bold text-primary font-mono" x-text="readyCount"></span>
+        <span class="text-sm font-semibold opacity-40 font-mono" x-text="'/ ' + desiredCount"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="space-y-3 xl:max-h-[calc(100vh-17rem)] xl:overflow-y-auto xl:pr-0.5">
+    <template x-for="p in pods" :key="p.name">
+      <div role="button" tabindex="0" @click="selected = p.name" @keydown.enter="selected = p.name"
+           class="card bg-base-100 border p-4 sm:px-5 sm:py-4 cursor-pointer transition-all outline-none hover:border-primary/50"
+           :class="selected === p.name ? 'border-primary ring-2 ring-primary/20 shadow-sm' : 'border-base-300'">
+        <!-- 行1：容器名称最多两行，超出省略号截断，悬停显示全名 -->
+        <div class="font-mono text-sm font-bold line-clamp-2 break-all cursor-default" :title="p.name" x-text="p.name"></div>
+        <!-- 行2：状态徽章 + 运行时长 -->
+        <div class="flex items-center justify-between gap-2 mt-2 text-xs">
+          <span class="badge badge-sm badge-outline badge-success rounded-md flex-shrink-0 font-semibold" x-show="podReady(p)">Ready</span>
+          <span class="badge badge-sm badge-outline rounded-md flex-shrink-0 font-semibold max-w-40 truncate"
+                :class="p.status_phase === 'Running' ? 'badge-warning' : 'badge-error'"
+                x-show="!podReady(p)"
+                x-text="p.status_reason || p.status_phase"></span>
+          <span class="opacity-60 flex-shrink-0" x-text="p.age"></span>
+        </div>
+        <!-- 行3：C(容器组IP) + H(宿主机IP) 同行 -->
+        <div class="flex items-center gap-2.5 mt-1.5 text-xs whitespace-nowrap">
+          <span class="inline-flex items-center gap-1.5" :title="'容器组 IP: ' + p.ip">
+            <span class="inline-grid place-items-center w-[18px] h-[18px] rounded-[4px] bg-primary text-primary-content text-[10px] font-bold">C</span>
+            <span class="font-mono opacity-80" x-text="p.ip"></span>
+          </span>
+          <span class="inline-flex items-center gap-1.5" :title="'宿主机 IP: ' + p.host_ip">
+            <span class="inline-grid place-items-center w-[18px] h-[18px] rounded-[4px] bg-primary text-primary-content text-[10px] font-bold">H</span>
+            <span class="font-mono opacity-80" x-text="p.host_ip"></span>
+          </span>
+        </div>
+      </div>
+    </template>
+    <div x-show="pods.length === 0" class="text-center py-8 opacity-40">
+      <i class="fas fa-cube text-xl mb-2 block"></i>
+      <span class="text-xs">暂无关联 Pod</span>
+    </div>
+  </div>
+</div>
+{{end}}

@@ -1,0 +1,68 @@
+{{define "wd_pod_detail"}}
+<!-- Pod 详情卡：对齐 ops podInfo.jsx + podInfo.css —— 白卡 12px 圆角、
+     头部细下边框、灰底信息块 14px 标签/值、状态化条件块 -->
+<template x-if="selectedPod">
+  <div class="fx-card card bg-base-100 border border-base-300/60 shadow-sm">
+    <div class="card-body p-4 sm:p-5">
+      <!-- 头部：名称 18px/600 + 命名空间灰字，右侧运行时长灰底小徽章，底部细分割线 -->
+      <div class="flex items-center justify-between gap-4 flex-wrap pb-3 mb-1 border-b border-base-300/60">
+        <div class="min-w-0">
+          <div class="text-lg font-semibold break-all leading-snug" x-text="selectedPod.name"></div>
+          <div class="text-sm text-base-content/55 mt-1.5">命名空间: <span x-text="selectedPod.namespace"></span></div>
+        </div>
+        <span class="text-sm text-base-content/55 whitespace-nowrap px-2.5 py-1 rounded bg-base-200/70 flex-shrink-0">
+          运行时长: <span class="font-medium" x-text="selectedPod.age"></span>
+        </span>
+      </div>
+
+      <!-- 基本信息卡：细描边圆角容器包住信息网格与条件块 -->
+      <div class="rounded-lg border border-base-300/60 p-2.5">
+        <!-- 信息网格：auto-fit 240px，灰底块 hover 加深，标签 55% 灰、值正文色 -->
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4 items-start">
+          <div class="flex flex-col p-3 rounded-md bg-base-200/60 hover:bg-base-200 transition-colors">
+            <span class="text-sm text-base-content/55 font-medium mb-1.5">所在节点</span>
+            <span class="text-sm break-all leading-relaxed">
+              <span x-text="selectedPod.node"></span><br>
+              <span class="text-base-content/70" x-text="selectedPod.host_ip"></span>
+            </span>
+          </div>
+          <div class="flex flex-col p-3 rounded-md bg-base-200/60 hover:bg-base-200 transition-colors">
+            <span class="text-sm text-base-content/55 font-medium mb-1.5">容器组IP</span>
+            <span class="text-sm break-all leading-relaxed" x-text="selectedPod.ip"></span>
+          </div>
+          <div class="flex flex-col p-3 rounded-md bg-base-200/60 hover:bg-base-200 transition-colors">
+            <span class="text-sm text-base-content/55 font-medium mb-1.5">启动时间</span>
+            <span class="text-sm break-all leading-relaxed" x-text="selectedPod.start_time"></span>
+          </div>
+          <div class="flex flex-col p-3 rounded-md bg-base-200/60 hover:bg-base-200 transition-colors">
+            <span class="text-sm text-base-content/55 font-medium mb-1.5">容器数量</span>
+            <span class="text-sm break-all leading-relaxed">应用容器: <span class="font-medium" x-text="(selectedPod.containers || []).length"></span>, 初始化容器: <span class="font-medium" x-text="selectedPod.init_count || 0"></span></span>
+          </div>
+          <div class="flex flex-col p-3 rounded-md bg-base-200/60 hover:bg-base-200 transition-colors">
+            <span class="text-sm text-base-content/55 font-medium mb-1.5">重启次数</span>
+            <span class="text-sm leading-relaxed font-medium" :class="selectedPod.restarts > 0 ? 'text-error' : ''" x-text="selectedPod.restarts"></span>
+          </div>
+          <div class="flex flex-col p-3 rounded-md bg-base-200/60 hover:bg-base-200 transition-colors">
+            <span class="text-sm text-base-content/55 font-medium mb-1.5">QoS级别</span>
+            <span class="text-sm break-all leading-relaxed" x-text="selectedPod.qos"></span>
+          </div>
+        </div>
+
+        <!-- 条件状态块：tinted 圆点(True 绿/False 红/Unknown 黄) + 状态化文案 + 时间 -->
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4 pt-2.5 items-start">
+          <template x-for="cond in podConditions" :key="cond.type">
+            <div class="flex flex-col gap-1.5 p-3 rounded-md bg-base-200/60 hover:bg-base-200 transition-colors">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full border flex-shrink-0"
+                      :class="cond.status === 'True' ? 'bg-success/15 border-success' : cond.status === 'False' ? 'bg-error/15 border-error' : 'bg-warning/15 border-warning'"></span>
+                <span class="text-sm font-medium truncate" x-text="cond.label"></span>
+              </div>
+              <span class="text-xs text-base-content/45 mt-1" x-show="cond.status !== 'Unknown'" x-text="cond.last_transition"></span>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+{{end}}

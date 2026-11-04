@@ -46,6 +46,49 @@ type resourcePageContent struct {
 	ApplyURL string
 }
 
+// workloadDetailKinds 独立详情页支持的 workload kind → 复数形式
+// （复数用于 describe / revisions / 动作端点 URL）。
+var workloadDetailKinds = map[string]string{
+	"deployment":  "deployments",
+	"statefulset": "statefulsets",
+	"daemonset":   "daemonsets",
+}
+
+// workloadDetailContent workload 详情页上下文。带 Cluster 字段是为了复用
+// resource_modals 片段（其脚本引用 {{.Content.Cluster.ID}} 拼 YAML URL）。
+type workloadDetailContent struct {
+	Cluster   *store.Cluster
+	Kind      string
+	Plural    string
+	Namespace string
+	Name      string
+}
+
+// pageWorkloadDetail workload（Deployment/StatefulSet/DaemonSet）独立详情页。
+// 数据由前端经 describe API 拉取，这里只渲染骨架。
+func (s *Server) pageWorkloadDetail(w http.ResponseWriter, r *http.Request) {
+	c, _, ok := s.clusterCtx(w, r, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	kind, ok := workloadDetailKinds[r.PathValue("kind")]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	content := &workloadDetailContent{
+		Cluster:   c,
+		Kind:      r.PathValue("kind"),
+		Plural:    kind,
+		Namespace: r.PathValue("ns"),
+		Name:      r.PathValue("name"),
+	}
+	display := map[string]string{
+		"deployment": "Deployment", "statefulset": "StatefulSet", "daemonset": "DaemonSet",
+	}[content.Kind]
+	s.renderPage(w, r, "workload_detail", "", display+" 详情", content)
+}
+
 func (s *Server) pageResourceList(w http.ResponseWriter, r *http.Request) {
 	c, _, ok := s.clusterCtx(w, r, r.PathValue("id"))
 	if !ok {

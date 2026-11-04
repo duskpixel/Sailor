@@ -505,6 +505,158 @@ func age(v any) string {
 // AgeStr 暴露 age 计算（节点详情等直接用原始 creationTimestamp 拼装）。
 func AgeStr(v any) string { return age(v) }
 
+// PodDetail 在 Item("pod") 的轻量字段之上，补充 workload 详情页需要的
+// Pod 级与容器级字段：host_ip / start_time / qos / conditions[] /
+// init_count / containers[] / init_containers[]。
+// 仅 describe 场景按需调用（列表缓存仍用 Item，避免缓存体积膨胀）。
+func PodDetail(obj map[string]any) map[string]any {
+	base := Item("pod", obj)
+	spec, _ := obj["spec"].(map[string]any)
+	st, _ := obj["status"].(map[string]any)
+
+	base["host_ip"] = dfltDash(st["hostIP"])
+	if s := str(st["startTime"]); s != "" {
+		base["start_time"] = tsLocalSec(st["startTime"])
+	} else {
+		base["start_time"] = "-"
+	}
+	base["qos"] = dfltDash(st["qosClass"])
+
+	// conditions：PodScheduled / Initialized / ContainersReady / Ready 等，
+	// 详情页渲染成状态圆点 + 时间戳
+	conds := []map[string]any{}
+	for _, c := range listOf(st["conditions"]) {
+		cm, _ := c.(map[string]any)
+		if cm == nil {
+			continue
+		}
+		conds = append(conds, map[string]any{
+			"type":            str(cm["type"]),
+			"status":          str(cm["status"]),
+			"reason":          str(cm["reason"]),
+			"message":         str(cm["message"]),
+			"last_transition": tsLocalSec(cm["lastTransitionTime"]),
+		})
+	}
+	base["conditions"] = conds
+
+	mainSpecs, _ := spec["containers"].([]any)
+	initSpecs, _ := spec["initContainers"].([]any)
+	base["init_count"] = len(initSpecs)
+	base["containers"] = containerDetails(mainSpecs, st["containerStatuses"])
+	base["init_containers"] = containerDetails(initSpecs, st["initContainerStatuses"])
+	return base
+}
+
+// containerDetails 把容器 spec 与同名 status 合并成详情卡需要的形状：
+// name/image/pull_policy/ports/ready/started/restart_count/state/
+// state_reason/running_since/running_age/resources。
+func containerDetails(specs, statuses any) []map[string]any {
+	specList, _ := specs.([]any)
+	statusList, _ := statuses.([]any)
+	byName := map[string]map[string]any{}
+	for _, s := range statusList {
+		sm, _ := s.(map[string]any)
+		if sm == nil {
+			continue
+		}
+		byName[str(sm["name"])] = sm
+	}
+	out := []map[string]any{}
+	for _, c := range specList {
+		cm, _ := c.(map[string]any)
+		if cm == nil {
+			continue
+		}
+		ports := []string{}
+		for _, p := range listOf(cm["ports"]) {
+			pm, _ := p.(map[string]any)
+			proto := str(pm["protocol"])
+			if proto == "" {
+				proto = "TCP"
+			}
+			ports = append(ports, fmt.Sprintf("%v/%s", pm["containerPort"], proto))
+		}
+		d := map[string]any{
+			"name":        str(cm["name"]),
+			"image":       dfltDash(cm["image"]),
+			"pull_policy": dfltDash(cm["imagePullPolicy"]),
+			"ports":       ports,
+			"resources":   resourceKV(cm["resources"]),
+			// status 缺失（尚未上报）时给中性默认值
+			"ready":         false,
+			"started":       false,
+			"restart_count": 0,
+			"state":         "Unknown",
+			"state_reason":  "",
+			"running_since": "-",
+			"running_age":   "-",
+		}
+		sm := byName[d["name"].(string)]
+		if sm == nil {
+			out = append(out, d)
+			continue
+		}
+		if bl, _ := sm["ready"].(bool); bl {
+			d["ready"] = true
+		}
+		if bl, _ := sm["started"].(bool); bl {
+			d["started"] = true
+		}
+		d["restart_count"] = toInt(sm["restartCount"])
+		if stm, _ := sm["state"].(map[string]any); stm != nil {
+			if r, _ := stm["running"].(map[string]any); r != nil {
+				d["state"] = "Running"
+				d["running_since"] = tsLocalSec(r["startedAt"])
+				d["running_age"] = age(r["startedAt"])
+			} else if w, _ := stm["waiting"].(map[string]any); w != nil {
+				d["state"] = "Waiting"
+				d["state_reason"] = str(w["reason"])
+			} else if t, _ := stm["terminated"].(map[string]any); t != nil {
+				d["state"] = "Terminated"
+				d["state_reason"] = str(t["reason"])
+				if d["state_reason"] == "" {
+					d["state_reason"] = "Completed"
+				}
+			}
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// resourceKV 抽取 requests/limits 里的 cpu / memory，键为空则不出现在结果里。
+func resourceKV(res any) map[string]map[string]string {
+	out := map[string]map[string]string{"requests": {}, "limits": {}}
+	rm, _ := res.(map[string]any)
+	if rm == nil {
+		return out
+	}
+	for _, key := range []string{"requests", "limits"} {
+		m, _ := rm[key].(map[string]any)
+		for _, k := range []string{"cpu", "memory"} {
+			if v := str(m[k]); v != "" {
+				out[key][k] = v
+			}
+		}
+	}
+	return out
+}
+
+func dfltDash(v any) string {
+	if s := str(v); s != "" {
+		return s
+	}
+	return "-"
+}
+
+func listOf(v any) []any {
+	if l, ok := v.([]any); ok {
+		return l
+	}
+	return nil
+}
+
 // hpaMetricsStr 把 spec.metrics 压成 "cpu 80%, memory 70%" 式短串；
 // Resource 型带目标值，其余（External/Pods/Object 等）只列类型名。
 func hpaMetricsStr(v any) string {

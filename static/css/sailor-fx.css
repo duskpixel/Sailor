@@ -136,10 +136,14 @@ body { background: transparent; }
     transform 0.24s var(--ease-spring);
 }
 
-.fx-card:hover {
-  border-color: var(--hair-2);
-  box-shadow: var(--shadow-lift);
-  transform: translateY(-2px);
+/* 触屏没有悬停态：hover 效果包进 (hover: hover)，避免点按后效果
+   "卡住"不消失（animate-ui audit: hover on touch） */
+@media (hover: hover) {
+  .fx-card:hover {
+    border-color: var(--hair-2);
+    box-shadow: var(--shadow-lift);
+    transform: translateY(-2px);
+  }
 }
 
 /* 鼠标跟随柔光。坐标由 JS 写入 --fx-mx / --fx-my */
@@ -283,10 +287,12 @@ body { background: transparent; }
   transition: transform 0.2s var(--ease-out-soft);
 }
 
-.fx-table tbody tr:hover td:first-child::before { transform: scaleY(1); }
+@media (hover: hover) {
+  .fx-table tbody tr:hover td:first-child::before { transform: scaleY(1); }
 
-.fx-table tbody tr:hover {
-  background: color-mix(in oklab, var(--color-primary) 7%, transparent) !important;
+  .fx-table tbody tr:hover {
+    background: color-mix(in oklab, var(--color-primary) 7%, transparent) !important;
+  }
 }
 
 /* ---------- 9. 侧边栏 ---------- */
@@ -313,7 +319,9 @@ body { background: transparent; }
 .sidebar-nav-item .sidebar-nav-icon {
   transition: transform 0.2s var(--ease-spring);
 }
-.sidebar-nav-item:hover .sidebar-nav-icon { transform: scale(1.16); }
+@media (hover: hover) {
+  .sidebar-nav-item:hover .sidebar-nav-icon { transform: scale(1.16); }
+}
 
 /* ---------- 10. 品牌 logo ---------- */
 /* 品牌标志用固定的"梦幻渐变"（淡紫→粉→天青→蓝紫）：品牌色不属于任何
@@ -359,20 +367,27 @@ body { background: transparent; }
 .fx-metric { text-shadow: 0 0 18px color-mix(in oklab, currentColor 30%, transparent); }
 
 /* ---------- 12. 按钮光泽 ---------- */
+/* 扫光用 transform 而非 left：left 是布局属性，过渡全程触发重排
+   （animate-ui audit: transition left → layout）。位移百分比相对
+   ::before 自身宽度（按钮宽的 60%），-200% ↔ 217% 等价原来的
+   -120% ↔ 130%。 */
 .fx-btn { position: relative; overflow: hidden; }
 
 .fx-btn::before {
   content: '';
   position: absolute;
   top: 0;
-  left: -120%;
+  left: 0;
   width: 60%;
   height: 100%;
   background: linear-gradient(100deg, transparent, var(--fx-sheen), transparent);
-  transition: left 0.55s var(--ease-out-soft);
+  transform: translateX(-200%);
+  transition: transform 0.55s var(--ease-out-soft);
 }
 
-.fx-btn:hover::before { left: 130%; }
+@media (hover: hover) {
+  .fx-btn:hover::before { transform: translateX(217%); }
+}
 
 /* ---------- 13. 骨架屏 ---------- */
 .fx-skeleton {

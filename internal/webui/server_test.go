@@ -89,6 +89,10 @@ func TestRenderAllPages(t *testing.T) {
 		{"/resources/1/configmaps/"},
 		{"/resources/1/secrets/"},
 		{"/resources/1/pvcs/"},
+		// workload 独立详情页（组件化模板组合）
+		{"/resources/1/workload/deployment/pro/gm-ops-ai-gateway-deploy/"},
+		{"/resources/1/workload/statefulset/pro/web/"},
+		{"/resources/1/workload/daemonset/default/log-agent/"},
 	}
 
 	for _, tc := range cases {
@@ -218,6 +222,69 @@ func containsSubstr(s, sub string) bool {
 	return false
 }
 
+// TestWorkloadDetailPageComposition workload 独立详情页的组件组合断言：
+// wd_* 组件全部注入、全局弹窗就位、workload 的 describe 模态监听已移除。
+func TestWorkloadDetailPageComposition(t *testing.T) {
+	srv := testServer(t)
+
+	req := httptest.NewRequest("GET", "/resources/1/workload/deployment/pro/gm-ops-ai-gateway-deploy/", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+
+	for _, want := range []string{
+		`x-data="workloadDetail()"`, // 页面根组件
+		`plural: 'deployments'`,     // describe API 的 kind 参数
+		`open-restart-modal`,        // 重启走全局弹窗
+		`open-scale-modal`,          // 扩缩容
+		`open-deployment-rollback`,  // 回滚
+		`open-delete-modal`,         // 删除
+		`id="yamlModal"`,            // YAML 编辑器弹窗
+		`id="logModal"`,             // Pod 日志弹窗
+		`id="execModal"`,            // 终端弹窗
+		`gm-ops-ai-gateway-deploy`,  // 资源名注入
+		`grid-cols-[320px`,          // 左右分栏（左栏 Pod 卡片 / 右栏详情）
+	} {
+		if !containsSubstr(body, want) {
+			t.Errorf("detail page missing %q", want)
+		}
+	}
+
+	// 三类 workload 的 describe 模态监听应已移除（改为跳详情页）
+	if containsSubstr(body, "open-deployment-describe") {
+		t.Errorf("workload describe modal listener should be removed")
+	}
+
+	// 列表页：详情按钮改跳转，不再派发 describe 事件
+	req = httptest.NewRequest("GET", "/resources/1/deployments/", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("deployments list status %d", rec.Code)
+	}
+	listBody := rec.Body.String()
+	if containsSubstr(listBody, "open-deployment-describe") {
+		t.Errorf("deployment list should navigate to detail page, not dispatch describe")
+	}
+	if !containsSubstr(listBody, "/workload/deployment/") {
+		t.Errorf("deployment list missing detail page links")
+	}
+
+	// Service 保持模态框详情不受影响
+	req = httptest.NewRequest("GET", "/resources/1/services/", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("services list status %d", rec.Code)
+	}
+	if !containsSubstr(rec.Body.String(), "open-service-describe") {
+		t.Errorf("service list should keep describe modal dispatch")
+	}
+}
+
 func TestSidebarActive(t *testing.T) {
 	cases := map[string]string{
 		"/":                           "dashboard",
@@ -232,6 +299,9 @@ func TestSidebarActive(t *testing.T) {
 		"/resources/1/pods/":          "pods",
 		"/resources/1/scaledobjects/": "scaledobjects",
 		"/resources/1/pvcs/":          "pvcs",
+		// workload 详情页：字面量 "workload" 段之后才是实际 kind
+		"/resources/1/workload/deployment/pro/web/": "deployment",
+		"/resources/1/workload/daemonset/x/agent/":  "daemonset",
 	}
 	for path, want := range cases {
 		if got := sidebarActive(path); got != want {

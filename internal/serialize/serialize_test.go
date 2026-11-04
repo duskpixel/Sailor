@@ -18,6 +18,131 @@ func mustItem(t *testing.T, kind string, obj map[string]any) map[string]any {
 	return out
 }
 
+func mustPodDetail(t *testing.T, obj map[string]any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(PodDetail(obj))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// PodDetail：Item 轻量字段之外补 host_ip/start_time/qos/conditions 与
+// 容器级详情（spec+status 合并、运行状态、资源配置、初始化容器计数）。
+func TestPodDetail(t *testing.T) {
+	pod := mustPodDetail(t, map[string]any{
+		"metadata": map[string]any{"name": "web-abc", "namespace": "pro", "creationTimestamp": "2026-11-04T02:45:54Z"},
+		"spec": map[string]any{
+			"nodeName": "node-1",
+			"containers": []any{
+				map[string]any{
+					"name": "app", "image": "harbor.local/pro/app:1.0", "imagePullPolicy": "IfNotPresent",
+					"ports": []any{map[string]any{"containerPort": 8288}},
+					"resources": map[string]any{
+						"requests": map[string]any{"cpu": "1", "memory": "1025Mi"},
+						"limits":   map[string]any{"cpu": "2", "memory": "4Gi"},
+					},
+				},
+			},
+			"initContainers": []any{
+				map[string]any{"name": "init", "image": "busybox:1.36"},
+			},
+		},
+		"status": map[string]any{
+			"phase": "Running", "podIP": "10.0.0.5", "hostIP": "10.0.1.7",
+			"startTime": "2026-11-04T02:45:54Z", "qosClass": "Burstable",
+			"conditions": []any{
+				map[string]any{"type": "Ready", "status": "True", "lastTransitionTime": "2026-11-04T02:46:04Z"},
+				map[string]any{"type": "PodScheduled", "status": "True", "lastTransitionTime": "2026-11-04T02:45:54Z"},
+			},
+			"containerStatuses": []any{
+				map[string]any{
+					"name": "app", "ready": true, "started": true, "restartCount": 2,
+					"state": map[string]any{"running": map[string]any{"startedAt": "2026-11-04T02:45:56Z"}},
+				},
+			},
+			"initContainerStatuses": []any{
+				map[string]any{
+					"name": "init", "ready": true, "started": false, "restartCount": 0,
+					"state": map[string]any{"terminated": map[string]any{"reason": "Completed"}},
+				},
+			},
+		},
+	})
+
+	// Item 基础字段仍保留
+	if pod["status_phase"] != "Running" || pod["ip"] != "10.0.0.5" {
+		t.Errorf("base fields lost: phase=%v ip=%v", pod["status_phase"], pod["ip"])
+	}
+	// Pod 级新增字段
+	if pod["host_ip"] != "10.0.1.7" || pod["qos"] != "Burstable" {
+		t.Errorf("host_ip=%v qos=%v", pod["host_ip"], pod["qos"])
+	}
+	if pod["start_time"] == "-" {
+		t.Errorf("start_time = %v, want formatted datetime", pod["start_time"])
+	}
+	if pod["init_count"] != float64(1) {
+		t.Errorf("init_count = %v, want 1", pod["init_count"])
+	}
+	conds := pod["conditions"].([]any)
+	if len(conds) != 2 || conds[0].(map[string]any)["type"] != "Ready" {
+		t.Errorf("conditions = %v", conds)
+	}
+	// 调度失败告警需要 reason/message（PodScheduled=False 场景）
+	if conds[0].(map[string]any)["last_transition"] == nil {
+		t.Errorf("conditions missing last_transition: %v", conds[0])
+	}
+
+	// 应用容器：spec 与 status 合并
+	app := pod["containers"].([]any)[0].(map[string]any)
+	if app["image"] != "harbor.local/pro/app:1.0" || app["pull_policy"] != "IfNotPresent" {
+		t.Errorf("app image=%v pull_policy=%v", app["image"], app["pull_policy"])
+	}
+	if app["state"] != "Running" || app["ready"] != true || app["started"] != true {
+		t.Errorf("app state=%v ready=%v started=%v", app["state"], app["ready"], app["started"])
+	}
+	if app["restart_count"] != float64(2) {
+		t.Errorf("restart_count = %v, want 2", app["restart_count"])
+	}
+	if app["running_age"] == "-" {
+		t.Errorf("running_age = %v, want duration", app["running_age"])
+	}
+	appRes := app["resources"].(map[string]any)
+	if appRes["requests"].(map[string]any)["cpu"] != "1" || appRes["limits"].(map[string]any)["memory"] != "4Gi" {
+		t.Errorf("resources = %v", appRes)
+	}
+	appPorts := app["ports"].([]any)
+	if len(appPorts) != 1 || appPorts[0] != "8288/TCP" {
+		t.Errorf("ports = %v, want [8288/TCP]", appPorts)
+	}
+
+	// 初始化容器：terminated → Terminated/Completed
+	init := pod["init_containers"].([]any)[0].(map[string]any)
+	if init["state"] != "Terminated" || init["state_reason"] != "Completed" {
+		t.Errorf("init state=%v reason=%v", init["state"], init["state_reason"])
+	}
+
+	// status 缺失的容器给中性默认值
+	pod2 := mustPodDetail(t, map[string]any{
+		"metadata": map[string]any{"name": "p2", "namespace": "default", "creationTimestamp": "2026-11-04T00:00:00Z"},
+		"spec": map[string]any{
+			"containers": []any{map[string]any{"name": "c1", "image": "img"}},
+		},
+		"status": map[string]any{"phase": "Pending"},
+	})
+	c1 := pod2["containers"].([]any)[0].(map[string]any)
+	if c1["state"] != "Unknown" || c1["ready"] != false || c1["restart_count"] != float64(0) {
+		t.Errorf("missing-status defaults: %v", c1)
+	}
+	if pod2["host_ip"] != "-" || pod2["qos"] != "-" {
+		t.Errorf("missing pod-level defaults: host_ip=%v qos=%v", pod2["host_ip"], pod2["qos"])
+	}
+}
+
 // Job 序列化：conditions 决定状态、completions 缺省显示 "-"、duration 取
 // startTime→completionTime 差值。
 func TestItemJob(t *testing.T) {

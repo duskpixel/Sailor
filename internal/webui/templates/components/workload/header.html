@@ -1,0 +1,58 @@
+{{define "wd_header"}}
+<!-- 页头：资源图标 + 名称 + 命名空间/Ready 徽章 + 操作按钮组 -->
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <div class="flex items-center gap-3 min-w-0">
+    <div class="w-11 h-11 rounded-xl grid place-items-center bg-primary/10 flex-shrink-0">
+      <i class="fas text-lg text-primary" :class="kindIcon"></i>
+    </div>
+    <div class="min-w-0">
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <h2 class="text-lg font-bold font-mono break-all" x-text="name"></h2>
+        <span class="badge badge-sm badge-outline gap-1.5 bg-violet-500/10 border-violet-500/30 text-violet-400">
+          <span class="w-1.5 h-1.5 rounded-full bg-violet-400"></span><span x-text="ns"></span>
+        </span>
+        <span class="badge badge-sm badge-outline badge-success gap-1" x-show="desiredCount > 0 && readyCount >= desiredCount">
+          <i class="fas fa-check text-[8px]"></i> Ready
+        </span>
+        <span class="badge badge-sm badge-outline badge-warning gap-1" x-show="desiredCount > 0 && readyCount > 0 && readyCount < desiredCount">
+          <span class="loading loading-spinner loading-[8px]"></span> <span x-text="readyCount + '/' + desiredCount"></span>
+        </span>
+        <span class="badge badge-sm badge-outline badge-error gap-1" x-show="desiredCount > 0 && readyCount === 0">0 / <span x-text="desiredCount"></span></span>
+      </div>
+      <div class="flex items-center gap-2 text-xs opacity-50 mt-0.5 flex-wrap">
+        <span x-text="kindLabel"></span>
+        <span>·</span>
+        <span>创建于 <span x-text="info.created || '-'"></span></span>
+        <span x-show="info.generation">·</span>
+        <span x-show="info.generation" title="generation / observedGeneration">版本 <span class="font-mono" x-text="(info.generation || 0) + ' / ' + (info.observed_generation || 0)"></span></span>
+      </div>
+    </div>
+  </div>
+  <div class="flex items-center gap-1.5 flex-wrap">
+    <button class="btn btn-ghost btn-sm h-8 min-h-0 gap-1.5 text-xs"
+            @click="openYaml(kindLabel + ': ' + name, '/resources/{{.Content.Cluster.ID}}/yaml/{{.Content.Kind}}/' + ns + '/' + name + '/', true)">
+      <i class="fas fa-file-code text-[10px]"></i> YAML
+    </button>
+    <button class="btn btn-ghost btn-sm h-8 min-h-0 gap-1.5 text-xs" x-show="kind === 'deployment' || kind === 'statefulset'"
+            @click="$dispatch('open-scale-modal', {name: name, current: desiredCount, scaleUrl: '/resources/{{.Content.Cluster.ID}}/{{.Content.Plural}}/' + ns + '/' + name + '/scale/'})">
+      <i class="fas fa-expand-arrows-alt text-[10px]"></i> 扩缩容
+    </button>
+    <button class="btn btn-ghost btn-sm h-8 min-h-0 gap-1.5 text-xs"
+            @click="$dispatch('open-restart-modal', {name: name, restartUrl: '/resources/{{.Content.Cluster.ID}}/{{.Content.Plural}}/' + ns + '/' + name + '/restart/'})">
+      <i class="fas fa-redo text-[10px]"></i> 重启
+    </button>
+    <button class="btn btn-ghost btn-sm h-8 min-h-0 gap-1.5 text-xs"
+            @click="$dispatch('open-{{.Content.Kind}}-rollback', {pk: {{.Content.Cluster.ID}}, namespace: ns, name: name})">
+      <i class="fas fa-undo text-[10px]"></i> 回滚
+    </button>
+    <button class="btn btn-ghost btn-sm h-8 min-h-0 gap-1.5 text-xs hover:text-error"
+            @click="$dispatch('open-delete-modal', {type: kindLabel, name: name, namespace: ns, deleteUrl: '/resources/{{.Content.Cluster.ID}}/delete/{{.Content.Kind}}/' + ns + '/' + name + '/'})">
+      <i class="fas fa-trash-alt text-[10px]"></i> 删除
+    </button>
+    <div class="w-px h-5 bg-base-300 mx-1"></div>
+    <button class="btn btn-ghost btn-sm btn-circle h-8 w-8 min-h-0" title="刷新" @click="reload()" :disabled="refreshing">
+      <i class="fas fa-sync-alt text-xs" :class="refreshing ? 'animate-spin' : ''"></i>
+    </button>
+  </div>
+</div>
+{{end}}

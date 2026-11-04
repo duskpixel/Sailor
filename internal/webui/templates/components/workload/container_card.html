@@ -1,0 +1,176 @@
+{{define "wd_container_item"}}
+<!-- 单个容器卡片：对齐 ops containerInfo.jsx —— 左侧鲸鱼图标列(80px) +
+     右侧内容区；初始化容器只保留基础信息块；Pending 态走黄/金语义 -->
+<div class="fx-card card bg-base-100 border border-base-300/60 shadow-sm hover:shadow-md transition-shadow mb-3">
+  <div class="card-body p-4">
+    <div class="flex gap-4">
+      <!-- 左侧图标区域 -->
+      <div class="w-20 flex flex-col items-center pt-0.5 flex-shrink-0">
+        <div class="relative mb-1.5">
+          <i class="fa-brands fa-docker text-[46px] leading-none transition-colors"
+             :class="podPending ? 'text-warning' : 'text-info'"></i>
+          <span class="absolute -right-1 bottom-0 w-2.5 h-2.5 rounded-full border-2 border-base-100 shadow-sm"
+                :class="podPending ? 'bg-warning' : (c.ready ? 'bg-success' : 'bg-base-content/40')"></span>
+        </div>
+        <span x-show="!podPending" class="flex items-center gap-1 text-[13px] cursor-default"
+              :class="c.restart_count > 0 ? 'text-error font-semibold' : 'text-base-content/55'"
+              title="重启次数">
+          <i class="fas fa-redo text-[10px]"></i><span x-text="c.restart_count"></span>
+        </span>
+      </div>
+
+      <!-- 右侧主内容区域 -->
+      <div class="flex-1 min-w-0">
+        <!-- 头部：类型标签 + 名称 + 状态标签 -->
+        <div class="flex flex-wrap items-center gap-2 mb-2.5">
+          <span class="text-center min-w-20 rounded px-2 py-0.5 text-xs font-medium border flex-shrink-0"
+                :class="c.is_init ? 'bg-secondary/10 text-secondary border-secondary/30' : 'bg-info/10 text-info border-info/30'"
+                x-text="c.is_init ? '初始化容器' : '容器'"></span>
+          <div class="font-semibold text-[15px] truncate flex-1 min-w-30 cursor-default" :title="c.name" x-text="c.name"></div>
+          <span x-show="podPending" class="rounded px-2 py-0.5 text-xs font-medium border bg-warning/10 text-warning border-warning/30">Pending</span>
+          <span x-show="!podPending && c.state === 'Running'" class="rounded px-2 py-0.5 text-xs font-medium border bg-success/10 text-success border-success/30">RUNNING</span>
+          <span x-show="!podPending && c.state === 'Waiting'" class="rounded px-2 py-0.5 text-xs font-medium border bg-warning/10 text-warning border-warning/30"
+                x-text="c.state_reason || 'WAITING'"></span>
+          <span x-show="!podPending && c.state === 'Terminated'" class="rounded px-2 py-0.5 text-xs font-medium border bg-base-content/10 text-base-content/60 border-base-content/20"
+                x-text="c.state_reason || 'TERMINATED'"></span>
+        </div>
+
+        <!-- 信息块：auto-fit 280px；init 容器只有基础信息块 -->
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3 mb-1">
+          <!-- 基础信息 -->
+          <div class="bg-base-200/50 px-3 py-2.5 rounded-md">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-base-content/50 mb-1.5">基础信息</div>
+            <div class="flex flex-col gap-1.5">
+              <div class="flex items-start gap-1.5">
+                <span class="text-[11px] text-base-content/50 min-w-[50px] font-medium flex-shrink-0">镜像</span>
+                <span class="text-xs break-all leading-snug flex-1" x-text="c.image || '—'"></span>
+              </div>
+              <div class="flex items-start gap-1.5">
+                <span class="text-[11px] text-base-content/50 min-w-[50px] font-medium flex-shrink-0">拉取策略</span>
+                <span class="text-xs break-all leading-snug flex-1" x-text="c.pull_policy || '—'"></span>
+              </div>
+              <div class="flex items-start gap-1.5" x-show="c.ports && c.ports.length > 0">
+                <span class="text-[11px] text-base-content/50 min-w-[50px] font-medium flex-shrink-0">端口</span>
+                <div class="flex flex-wrap gap-1 flex-1">
+                  <template x-for="port in c.ports" :key="port">
+                    <span class="px-1.5 py-0.5 rounded border bg-info/10 text-info border-info/30 text-[11px] font-medium"
+                          x-text="port"></span>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 运行状态（仅应用容器且非 Pending） -->
+          <div x-show="!c.is_init && !podPending" class="bg-info/5 border border-info/15 px-3 py-2.5 rounded-md">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-info mb-1.5">运行状态</div>
+            <div class="flex flex-wrap gap-1 mb-1.5">
+              <span class="px-1.5 py-0.5 rounded border text-[11px] font-medium"
+                    :class="c.ready ? 'bg-info/10 text-info border-info/30' : 'bg-error/10 text-error border-error/30'"
+                    x-text="c.ready ? '✓ Ready' : '✗ Not Ready'"></span>
+              <span class="px-1.5 py-0.5 rounded border text-[11px] font-medium"
+                    :class="c.started ? 'bg-info/10 text-info border-info/30' : 'bg-error/10 text-error border-error/30'"
+                    x-text="c.started ? '✓ Started' : '✗ Not Started'"></span>
+            </div>
+            <div class="text-[11px] flex items-center gap-1.5" x-show="c.state === 'Running'">
+              <span class="text-base-content/50">运行:</span>
+              <span class="font-semibold text-info cursor-default" :title="c.running_since" x-text="c.running_age"></span>
+            </div>
+            <div class="text-[11px] text-base-content/55" x-show="c.state !== 'Running'"
+                 x-text="c.state_reason ? '等待原因：' + c.state_reason : c.state"></div>
+          </div>
+
+          <!-- Pending 提示块 -->
+          <div x-show="podPending && !c.is_init" class="bg-warning/5 border border-warning/25 px-3 py-2.5 rounded-md flex items-center">
+            <span class="inline-flex items-center gap-1.5 rounded px-2 py-0.5 border text-[11px] font-medium bg-warning/10 text-warning border-warning/30">
+              <i class="fas fa-exclamation-circle text-[10px]"></i> 等待调度中
+            </span>
+          </div>
+
+          <!-- 资源配置（仅应用容器且非 Pending 且配置了资源） -->
+          <div x-show="!c.is_init && !podPending && containerHasResources(c)" class="bg-success/5 border border-success/15 px-3 py-2.5 rounded-md">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-success mb-1.5">资源配置</div>
+            <div class="flex flex-col gap-1.5">
+              <div x-show="c.resources.requests.cpu || c.resources.requests.memory">
+                <div class="text-[10px] text-base-content/50 mb-0.5">请求</div>
+                <div class="flex flex-wrap gap-1">
+                  <span x-show="c.resources.requests.cpu" class="px-1.5 py-0.5 rounded border bg-info/10 text-info border-info/30 text-[11px] font-medium"
+                        x-text="'CPU ' + c.resources.requests.cpu"></span>
+                  <span x-show="c.resources.requests.memory" class="px-1.5 py-0.5 rounded border bg-accent/10 text-accent border-accent/30 text-[11px] font-medium"
+                        x-text="'MEM ' + c.resources.requests.memory"></span>
+                </div>
+              </div>
+              <div x-show="c.resources.limits.cpu || c.resources.limits.memory">
+                <div class="text-[10px] text-base-content/50 mb-0.5">限制</div>
+                <div class="flex flex-wrap gap-1">
+                  <span x-show="c.resources.limits.cpu" class="px-1.5 py-0.5 rounded border bg-warning/10 text-warning border-warning/30 text-[11px] font-medium"
+                        x-text="'CPU ' + c.resources.limits.cpu"></span>
+                  <span x-show="c.resources.limits.memory" class="px-1.5 py-0.5 rounded border bg-error/10 text-error border-error/30 text-[11px] font-medium"
+                        x-text="'MEM ' + c.resources.limits.memory"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 操作按钮（仅应用容器且非 Pending）：品牌青色实心 -->
+        <div class="flex flex-wrap items-center gap-2 mt-1.5" x-show="!c.is_init && !podPending">
+          <button class="btn btn-accent btn-sm h-8 min-h-0 px-4 rounded-md gap-1.5 text-xs font-medium border-none shadow-sm"
+                  @click="$dispatch('open-pod-logs', {namespace: selectedPod.namespace, podName: selectedPod.name, logsUrl: '/resources/{{.Content.Cluster.ID}}/pods/' + selectedPod.namespace + '/' + selectedPod.name + '/logs/?container=' + c.name})">
+            <i class="fas fa-file-alt text-[10px]"></i> 日志
+          </button>
+          <button class="btn btn-accent btn-sm h-8 min-h-0 px-4 rounded-md gap-1.5 text-xs font-medium border-none shadow-sm"
+                  :disabled="c.state !== 'Running'"
+                  :title="c.state !== 'Running' ? '仅运行中的容器可进入终端' : ''"
+                  @click="c.state === 'Running' && $dispatch('open-pod-exec', {namespace: selectedPod.namespace, podName: selectedPod.name, container: c.name, execBase: '/resources/{{.Content.Cluster.ID}}/pods/' + selectedPod.namespace + '/' + selectedPod.name + '/exec/'})">
+            <i class="fas fa-terminal text-[10px]"></i> 终端
+          </button>
+          <button class="btn btn-accent btn-sm h-8 min-h-0 px-4 rounded-md gap-1.5 text-xs font-medium border-none shadow-sm"
+                  @click="$dispatch('open-pod-debug', {namespace: selectedPod.namespace, podName: selectedPod.name, debugBase: '/resources/{{.Content.Cluster.ID}}/pods/' + selectedPod.namespace + '/' + selectedPod.name + '/debug/', execBase: '/resources/{{.Content.Cluster.ID}}/pods/' + selectedPod.namespace + '/' + selectedPod.name + '/exec/'})">
+            <i class="fas fa-bug text-[10px]"></i> 调试
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "wd_container_card"}}
+<!-- 容器区：对齐 ops ContainerInfo —— 调度失败告警 + 应用容器卡片 +
+     「初始化容器」分隔线 + 初始化容器卡片（仅基础信息块） -->
+<template x-if="selectedPod && (mainContainers.length > 0 || initContainersList.length > 0)">
+  <div>
+    <!-- Pod 调度失败告警 -->
+    <template x-if="podScheduleIssue">
+      <div class="alert alert-warning bg-warning/10 border border-warning/30 text-left items-start py-3 mb-4">
+        <i class="fas fa-exclamation-circle text-warning mt-0.5"></i>
+        <div class="min-w-0">
+          <div class="font-semibold text-sm">Pod 调度失败</div>
+          <div class="text-xs mt-1"><span class="font-medium opacity-70">原因:</span> <span class="font-mono" x-text="podScheduleIssue.reason"></span></div>
+          <div class="text-xs mt-1 opacity-80 break-all"><span class="font-medium opacity-70">详情:</span> <span x-text="podScheduleIssue.message"></span></div>
+        </div>
+      </div>
+    </template>
+
+    <!-- 应用容器 -->
+    <template x-for="(c, ci) in mainContainers" :key="'m-' + ci + '-' + c.name">
+      {{template "wd_container_item" .}}
+    </template>
+
+    <!-- 初始化容器分隔线 + 卡片 -->
+    <template x-if="initContainersList.length > 0">
+      <div>
+        <div class="flex items-center gap-3 my-4 text-xs text-base-content/45">
+          <div class="flex-1 border-t border-base-300/60"></div>
+          <span>初始化容器</span>
+          <div class="flex-1 border-t border-base-300/60"></div>
+        </div>
+        <template x-for="(c, ci) in initContainersList" :key="'i-' + ci + '-' + c.name">
+          {{template "wd_container_item" .}}
+        </template>
+      </div>
+    </template>
+  </div>
+</template>
+{{end}}

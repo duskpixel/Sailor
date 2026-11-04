@@ -392,6 +392,7 @@ func (o *Ops) listEventsForTree(ctx context.Context, namespace, kind, name strin
 				"object":         obj,
 				"count":          cnt,
 				"last_timestamp": tsSec(lastTS),
+				"age":            serialize.AgeStr(lastTS),
 			},
 		})
 	}
@@ -408,24 +409,25 @@ func (o *Ops) listEventsForTree(ctx context.Context, namespace, kind, name strin
 	return res
 }
 
-// listPodsBySelector 按 label selector 拉取 Pod 并序列化。
-func (o *Ops) listPodsBySelector(ctx context.Context, namespace string, matchLabels map[string]any) []map[string]any {
+// listPodsBySelector 按 label selector 拉取 Pod 并序列化。ser 决定序列化
+// 深度：列表场景传轻量 serialize.Item；workload 详情页传 serialize.PodDetail。
+func (o *Ops) listPodsBySelector(ctx context.Context, namespace string, matchLabels map[string]any, ser func(map[string]any) map[string]any) []map[string]any {
 	if len(matchLabels) == 0 {
 		return nil
 	}
-	return o.listPods(ctx, namespace, labelsSelector(matchLabels), "", func(p *unstructured.Unstructured) bool { return true })
+	return o.listPods(ctx, namespace, labelsSelector(matchLabels), "", func(p *unstructured.Unstructured) bool { return true }, ser)
 }
 
 // listPodsByOwner 按 ownerReference 过滤（StatefulSet / DaemonSet），先用
 // label selector 在 API 层过滤，再用 owner 二次过滤保证准确。
-func (o *Ops) listPodsByOwner(ctx context.Context, namespace, ownerKind, ownerName string, matchLabels map[string]any) []map[string]any {
+func (o *Ops) listPodsByOwner(ctx context.Context, namespace, ownerKind, ownerName string, matchLabels map[string]any, ser func(map[string]any) map[string]any) []map[string]any {
 	return o.listPods(ctx, namespace, labelsSelector(matchLabels), "", func(p *unstructured.Unstructured) bool {
 		return hasOwner(p, ownerKind, ownerName)
-	})
+	}, ser)
 }
 
 // listPodsForDeployment Deployment → ReplicaSet → Pod 两级 owner 过滤。
-func (o *Ops) listPodsForDeployment(ctx context.Context, namespace, deployName string, matchLabels map[string]any) []map[string]any {
+func (o *Ops) listPodsForDeployment(ctx context.Context, namespace, deployName string, matchLabels map[string]any, ser func(map[string]any) map[string]any) []map[string]any {
 	dyn, err := o.dyn()
 	if err != nil {
 		return nil
@@ -449,11 +451,11 @@ func (o *Ops) listPodsForDeployment(ctx context.Context, namespace, deployName s
 	}
 	return o.listPods(ctx, namespace, sel, "", func(p *unstructured.Unstructured) bool {
 		return hasOwner(p, "ReplicaSet", "") && ownedRS[ownerNameOf(p, "ReplicaSet")]
-	})
+	}, ser)
 }
 
 // listPods 通用 Pod 拉取：label/field selector + 谓词过滤。
-func (o *Ops) listPods(ctx context.Context, namespace, labelSelector, fieldSelector string, keep func(*unstructured.Unstructured) bool) []map[string]any {
+func (o *Ops) listPods(ctx context.Context, namespace, labelSelector, fieldSelector string, keep func(*unstructured.Unstructured) bool, ser func(map[string]any) map[string]any) []map[string]any {
 	dyn, err := o.dyn()
 	if err != nil {
 		return nil
@@ -468,7 +470,7 @@ func (o *Ops) listPods(ctx context.Context, namespace, labelSelector, fieldSelec
 	var out []map[string]any
 	for i := range list.Items {
 		if keep(&list.Items[i]) {
-			out = append(out, serialize.Item("pod", list.Items[i].Object))
+			out = append(out, ser(list.Items[i].Object))
 		}
 	}
 	return out

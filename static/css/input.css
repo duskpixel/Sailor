@@ -29,3 +29,20 @@
   --color-error: oklch(57.5% 0.205 27);
   --color-error-content: oklch(96% 0.012 25);
 }
+
+/* ---------- 减弱动态效果：全局兜底 ---------- */
+/* sailor-fx / vue-bits / Font Awesome 各自有文件级 prefers-reduced-motion
+   降级，但 daisyUI 组件（modal/toast/dropdown）、Alpine 过渡等第三方过渡
+   没有覆盖。这里用通配选择器兜底：开启"减弱动态效果"后全站动画/过渡
+   瞬时完成、无限循环动画只播一次（animate-ui audit: none project-wide）。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

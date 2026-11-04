@@ -1,0 +1,241 @@
+{{define "title"}}{{.Content.Name}} - {{.Content.Cluster.DisplayName}} - Sailor{{end}}
+{{define "page_title"}}详情{{end}}
+{{define "breadcrumb"}}
+<li><a href="/clusters/{{.Content.Cluster.ID}}/">{{.Content.Cluster.DisplayName}}</a></li>
+<li><a href="/resources/{{.Content.Cluster.ID}}/{{.Content.Plural}}/">{{if eq .Content.Kind "deployment"}}Deployments{{else if eq .Content.Kind "statefulset"}}StatefulSets{{else}}DaemonSets{{end}}</a></li>
+<li class="font-mono">{{.Content.Name}}</li>
+{{end}}
+
+{{define "extra_head"}}
+<style>[x-cloak]{display:none !important;}</style>
+{{end}}
+
+{{define "content"}}
+<div x-data="workloadDetail()" x-init="init()" @resource-updated.window="onResourceUpdate($event)">
+
+  <!-- 首次加载 -->
+  <div x-show="!loaded && !error" class="flex items-center justify-center py-20 gap-3">
+    <span class="loading loading-spinner loading-md text-primary"></span>
+    <span class="text-sm opacity-60">正在获取 <span class="font-mono">{{.Content.Name}}</span> 详情...</span>
+  </div>
+
+  <!-- 加载失败 -->
+  <div x-show="!loaded && error" x-cloak class="alert alert-error text-sm border border-error/20">
+    <i class="fas fa-exclamation-triangle text-sm"></i>
+    <span x-text="error"></span>
+    <button class="btn btn-ghost btn-sm h-8 min-h-0 text-xs ml-2" @click="init()">重试</button>
+  </div>
+
+  <div x-show="loaded && !error" x-cloak>
+    {{template "wd_header" .}}
+
+    <!-- 主从区：左栏 Pod 卡片 / 右栏 Events + Pod 详情 + 容器卡片 -->
+    <div class="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-5 mt-5 items-start">
+      {{template "wd_pod_card" .}}
+      <div class="space-y-5 min-w-0">
+        {{template "wd_events_table" .}}
+        {{template "wd_pod_detail" .}}
+        {{template "wd_container_card" .}}
+      </div>
+    </div>
+  </div>
+
+  {{/* 复用全局弹窗：YAML 编辑 / 扩缩容 / 重启 / 回滚 / 删除 / Pod 日志 / 终端 / 调试 */}}
+  {{template "resource_modals" .}}
+</div>
+{{end}}
+
+{{define "extra_js"}}
+<script>
+function workloadDetail() {
+  return {
+    // 页面上下文（服务端注入）
+    clusterId: {{.Content.Cluster.ID}},
+    kind: '{{.Content.Kind}}',
+    plural: '{{.Content.Plural}}',
+    ns: '{{.Content.Namespace}}',
+    name: '{{.Content.Name}}',
+
+    loaded: false,     // 首次数据就绪前显示骨架
+    refreshing: false, // 手动刷新中（页头按钮转圈，不闪整页）
+    error: null,
+    info: {}, conditions: [], events: [], pods: [],
+    selected: '',      // 左栏选中的 Pod 名
+    _autoTimer: null,
+
+    // ── 常量映射 ────────────────────────────────────────────
+    get kindLabel() {
+      return {deployment: 'Deployment', statefulset: 'StatefulSet', daemonset: 'DaemonSet'}[this.kind] || this.kind;
+    },
+    get kindIcon() {
+      return {deployment: 'fa-rocket', statefulset: 'fa-database', daemonset: 'fa-clone'}[this.kind] || 'fa-cube';
+    },
+
+    // ── 副本计数（DaemonSet 字段名不同）────────────────────
+    get readyCount() {
+      return this.kind === 'daemonset' ? (this.info.ready || 0) : (this.info.ready_replicas || 0);
+    },
+    get desiredCount() {
+      return this.kind === 'daemonset' ? (this.info.desired || 0) : (this.info.replicas || 0);
+    },
+
+    // ── 健康状态（沿用原 describeModal 的判定）─────────────
+    get abnormalConditions() {
+      return (this.conditions || []).filter(c =>
+        ((c.type === 'Available' || c.type === 'Progressing') && c.status !== 'True') ||
+        (c.type === 'ReplicaFailure' && c.status === 'True')
+      );
+    },
+    get podBlockReasons() {
+      const reasons = new Set();
+      (this.pods || []).forEach(p => { if (p.status_reason) reasons.add(p.status_reason); });
+      return [...reasons];
+    },
+    get isRolling() {
+      if (this.kind === 'deployment') {
+        if (!this.info.replicas) return false;
+        if ((this.info.updated_replicas || 0) >= this.info.replicas) return false;
+        return (this.conditions || []).some(c => c.type === 'Progressing' && c.status === 'True');
+      }
+      if (this.kind === 'statefulset') {
+        if (!this.info.replicas) return false;
+        return (this.info.updated_replicas || 0) < this.info.replicas;
+      }
+      if (this.kind === 'daemonset') {
+        return (this.info.updated || 0) < (this.info.desired || 0);
+      }
+      return false;
+    },
+    get isScaling() {
+      const desired = this.desiredCount;
+      if (desired === 0) return false;
+      return this.readyCount < desired && !this.isRolling;
+    },
+
+    // ── info 明细 ──────────────────────────────────────────
+    get strategyText() {
+      const s = this.info.strategy || {};
+      const extras = [];
+      if (s.max_surge !== undefined && s.max_surge !== null) extras.push('maxSurge=' + s.max_surge);
+      if (s.max_unavailable !== undefined && s.max_unavailable !== null) extras.push('maxUnavailable=' + s.max_unavailable);
+      if (s.partition !== undefined && s.partition !== null && s.partition !== 0) extras.push('partition=' + s.partition);
+      const type = s.type || '-';
+      return extras.length ? type + '（' + extras.join(', ') + '）' : type;
+    },
+    get selectorEntries() {
+      return Object.entries(this.info.selector || {}).map(([k, v]) => k + '=' + v);
+    },
+    get labelEntries() {
+      return Object.entries(this.info.labels || {}).map(([k, v]) => k + '=' + v);
+    },
+    get annotationEntries() {
+      return Object.entries(this.info.annotations || {}).map(([k, v]) => k + '=' + v);
+    },
+
+    // ── 选中 Pod ───────────────────────────────────────────
+    get selectedPod() {
+      return this.pods.find(p => p.name === this.selected) || null;
+    },
+    podReady(p) {
+      const c = (p.conditions || []).find(c => c.type === 'Ready');
+      if (c) return c.status === 'True';
+      return p.status_phase === 'Running' && !p.status_reason;
+    },
+    // 四个 Pod 条件的展示顺序与状态化中文文案（对齐 ops 参考实现）
+    get podConditions() {
+      const p = this.selectedPod;
+      if (!p) return [];
+      const labels = {
+        PodScheduled: {True: '已调度', False: '调度失败'},
+        Initialized: {True: '已初始化', False: '初始化失败'},
+        ContainersReady: {True: '容器已就绪', False: '容器未就绪'},
+        Ready: {True: '容器组已就绪', False: '容器组未就绪'},
+      };
+      return ['PodScheduled', 'Initialized', 'ContainersReady', 'Ready'].map(type => {
+        const c = (p.conditions || []).find(c => c.type === type) || {};
+        const status = c.status || 'Unknown';
+        return {type: type, label: (labels[type] || {})[status] || '未知', status: status, last_transition: c.last_transition || '-'};
+      });
+    },
+    // Pod 调度失败（PodScheduled=False）：容器区顶部展示原因与详情
+    get podScheduleIssue() {
+      const p = this.selectedPod;
+      if (!p) return null;
+      const c = (p.conditions || []).find(c => c.type === 'PodScheduled' && c.status === 'False');
+      return c ? {reason: c.reason || '-', message: c.message || '-'} : null;
+    },
+    get podPending() {
+      const p = this.selectedPod;
+      return !!p && p.status_phase === 'Pending';
+    },
+    // 应用容器与初始化容器分组渲染（初始化容器区只保留基础信息块）
+    get mainContainers() {
+      const p = this.selectedPod;
+      return p ? (p.containers || []).map(c => Object.assign({}, c, {is_init: false})) : [];
+    },
+    get initContainersList() {
+      const p = this.selectedPod;
+      return p ? (p.init_containers || []).map(c => Object.assign({}, c, {is_init: true})) : [];
+    },
+    // requests/limits 全空时隐藏资源配置块（对齐参考 ResourceInfo 返回 null）
+    containerHasResources(c) {
+      const r = (c && c.resources) || {};
+      const q = r.requests || {}, l = r.limits || {};
+      return !!(q.cpu || q.memory || l.cpu || l.memory);
+    },
+
+    // ── 数据加载 ───────────────────────────────────────────
+    init() {
+      this.fetchData().finally(() => {});
+      this._startAuto();
+    },
+    reload() {
+      this.refreshing = true;
+      this.fetchData().finally(() => { this.refreshing = false; });
+    },
+    // 静默刷新失败不打断已渲染页面；仅首次加载失败才显示错误态
+    fetchData() {
+      return fetch(`/resources/${this.clusterId}/api/${this.plural}/${encodeURIComponent(this.ns)}/${encodeURIComponent(this.name)}/describe/`)
+        .then(r => r.json())
+        .then(d => {
+          if (d.error) {
+            if (!this.loaded) this.error = d.error;
+            return;
+          }
+          this.loaded = true;
+          this.error = null;
+          this.info = d.info || {};
+          this.conditions = d.conditions || [];
+          this.events = d.events || [];
+          this.pods = d.pods || [];
+          // 保持选中；选中的 Pod 消失（重启替换/缩容）时回落到第一个
+          if (!this.pods.some(p => p.name === this.selected)) {
+            this.selected = this.pods.length ? this.pods[0].name : '';
+          }
+        })
+        .catch(e => { if (!this.loaded) this.error = e.message; });
+    },
+    _startAuto() {
+      this._stopAuto();
+      this._autoTimer = setInterval(() => { this.fetchData(); }, 8000);
+    },
+    _stopAuto() {
+      if (this._autoTimer) { clearInterval(this._autoTimer); this._autoTimer = null; }
+    },
+
+    // ── 资源联动：删除本资源跳回列表；重启/扩缩容/回滚/YAML 保存后静默刷新 ──
+    onResourceUpdate(event) {
+      const d = event.detail || {};
+      const typeMap = {deployment: 'Deployment', statefulset: 'StatefulSet', daemonset: 'DaemonSet'};
+      if (d.action === 'delete' && d.type === typeMap[this.kind] && d.name === this.name && d.namespace === this.ns) {
+        this._stopAuto();
+        showToast(this.kindLabel + ' 已删除，返回列表', 'success');
+        setTimeout(() => { location.href = '/resources/' + this.clusterId + '/' + this.plural + '/'; }, 600);
+        return;
+      }
+      this.fetchData();
+    },
+  };
+}
+</script>
+{{end}}

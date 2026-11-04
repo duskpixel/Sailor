@@ -65,6 +65,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /clusters/{id}/nodes/manage/", s.pageNodes)
 	mux.HandleFunc("GET /clusters/{id}/node/{name}/", s.pageNodeDetail)
 	mux.HandleFunc("GET /resources/{id}/{kind}/", s.pageResourceList)
+	mux.HandleFunc("GET /resources/{id}/workload/{kind}/{ns}/{name}/", s.pageWorkloadDetail)
 
 	// ─── 集群表单 / 操作（动作端点一律 {$} 精确匹配，避免子树歧义）───
 	mux.HandleFunc("POST /clusters/add/{$}", s.clusterAdd)
@@ -189,6 +190,10 @@ func sidebarActive(path string) string {
 	if rest, ok := strings.CutPrefix(path, "/resources/"); ok {
 		parts := strings.Split(strings.Trim(rest, "/"), "/")
 		if len(parts) >= 2 {
+			// workload 详情页第二段是字面量 "workload"，实际 kind 在第三段
+			if parts[1] == "workload" && len(parts) >= 3 {
+				return parts[2]
+			}
 			return parts[1] // /resources/{id}/{kind}/…
 		}
 	}

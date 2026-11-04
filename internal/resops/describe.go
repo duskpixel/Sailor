@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"sailor/internal/k8sx"
+	"sailor/internal/serialize"
 )
 
 // Describe 是四个 describe_* 的统一返回形状。
@@ -100,7 +101,8 @@ func (o *Ops) describeWorkload(ctx context.Context, kind, name, namespace string
 		}
 		info["strategy"] = strategy
 		info["selector"] = selector
-		pods = o.listPodsForDeployment(ctx, namespace, name, selector)
+		// 详情页需要容器级/QoS/条件字段，Pod 用完整序列化
+		pods = o.listPodsForDeployment(ctx, namespace, name, selector, serialize.PodDetail)
 
 	case "statefulset":
 		info["replicas"] = toInt(spec["replicas"])
@@ -129,7 +131,7 @@ func (o *Ops) describeWorkload(ctx context.Context, kind, name, namespace string
 		} else {
 			info["pod_management_policy"] = "OrderedReady"
 		}
-		pods = o.listPodsByOwner(ctx, namespace, "StatefulSet", name, selector)
+		pods = o.listPodsByOwner(ctx, namespace, "StatefulSet", name, selector, serialize.PodDetail)
 
 	case "daemonset":
 		desired, cur, ready, updated, avail := 0, 0, 0, 0, 0
@@ -155,7 +157,7 @@ func (o *Ops) describeWorkload(ctx context.Context, kind, name, namespace string
 		}
 		info["strategy"] = strategy
 		info["selector"] = selector
-		pods = o.listPodsByOwner(ctx, namespace, "DaemonSet", name, selector)
+		pods = o.listPodsByOwner(ctx, namespace, "DaemonSet", name, selector, serialize.PodDetail)
 	}
 
 	d.Pods = pods
@@ -320,7 +322,10 @@ func (o *Ops) DescribeService(ctx context.Context, name, namespace string) (*Des
 
 	var pods []map[string]any
 	if len(selector) > 0 {
-		pods = o.listPodsBySelector(ctx, namespace, toAnyMap(selector))
+		// Service 的关联 Pod 仅表格展示，保持轻量序列化
+		pods = o.listPodsBySelector(ctx, namespace, toAnyMap(selector), func(obj map[string]any) map[string]any {
+			return serialize.Item("pod", obj)
+		})
 	}
 	if pods == nil {
 		pods = []map[string]any{}
